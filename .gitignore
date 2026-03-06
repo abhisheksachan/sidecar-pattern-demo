@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+*.egg-info/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# SQLite DB (generated at runtime)
+*.db
+*.db-wal
+*.db-shm
+
+# Log files and sidecar offset files (generated at runtime)
+*.log
+*.offset
+
+# Docker
+.docker/
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/

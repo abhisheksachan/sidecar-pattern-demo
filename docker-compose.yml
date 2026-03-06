@@ -1,0 +1,126 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SIDECAR PATTERN DEMO
+#
+# Each service (A/B/C) runs alongside its own dedicated sidecar.
+# The service writes logs to a local volume.
+# The sidecar reads from that same local volume and ships to the ingest service.
+# Each service/sidecar pair uses an isolated volume — they never share storage.
+#
+# Topology:
+#   service_a ─┐                     ┌─► ingest (SQLite WAL)
+#   sidecar_a ─┘ (vol: logs_a)  ─────┤
+#   service_b ─┐                     │
+#   sidecar_b ─┘ (vol: logs_b)  ─────┤
+#   service_c ─┐                     │
+#   sidecar_c ─┘ (vol: logs_c)  ─────┘
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Central log ingest + SQLite DB ─────────────────────────────────────────
+  ingest:
+    build: ./ingest_service
+    ports:
+      - "8000:8000"
+    volumes:
+      - db_data:/data
+    environment:
+      DB_PATH: /data/logs.db
+    networks:
+      - lognet
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Service A: OrderService ─────────────────────────────────────────────────
+  service_a:
+    build: ./service
+    volumes:
+      - logs_a:/logs
+    environment:
+      SERVICE_NAME: order-service
+      LOG_FILE: /logs/service.log
+    networks:
+      - lognet
+
+  sidecar_a:
+    build: ./sidecar
+    volumes:
+      - logs_a:/logs          # same private volume as service_a
+    environment:
+      SERVICE_NAME: order-service
+      LOG_FILE: /logs/service.log
+      INGEST_URL: http://ingest:8000/logs
+      POLL_INTERVAL: "1.0"
+      BATCH_SIZE: "20"
+    depends_on:
+      ingest:
+        condition: service_healthy
+    networks:
+      - lognet
+
+  # ── Service B: PaymentService ───────────────────────────────────────────────
+  service_b:
+    build: ./service
+    volumes:
+      - logs_b:/logs
+    environment:
+      SERVICE_NAME: payment-service
+      LOG_FILE: /logs/service.log
+    networks:
+      - lognet
+
+  sidecar_b:
+    build: ./sidecar
+    volumes:
+      - logs_b:/logs          # same private volume as service_b
+    environment:
+      SERVICE_NAME: payment-service
+      LOG_FILE: /logs/service.log
+      INGEST_URL: http://ingest:8000/logs
+      POLL_INTERVAL: "1.0"
+      BATCH_SIZE: "20"
+    depends_on:
+      ingest:
+        condition: service_healthy
+    networks:
+      - lognet
+
+  # ── Service C: UserService ──────────────────────────────────────────────────
+  service_c:
+    build: ./service
+    volumes:
+      - logs_c:/logs
+    environment:
+      SERVICE_NAME: user-service
+      LOG_FILE: /logs/service.log
+    networks:
+      - lognet
+
+  sidecar_c:
+    build: ./sidecar
+    volumes:
+      - logs_c:/logs          # same private volume as service_c
+    environment:
+      SERVICE_NAME: user-service
+      LOG_FILE: /logs/service.log
+      INGEST_URL: http://ingest:8000/logs
+      POLL_INTERVAL: "1.0"
+      BATCH_SIZE: "20"
+    depends_on:
+      ingest:
+        condition: service_healthy
+    networks:
+      - lognet
+
+# ── Private per-pair volumes ────────────────────────────────────────────────
+volumes:
+  db_data:   # SQLite database
+  logs_a:    # shared only between service_a and sidecar_a
+  logs_b:    # shared only between service_b and sidecar_b
+  logs_c:    # shared only between service_c and sidecar_c
+
+networks:
+  lognet:
